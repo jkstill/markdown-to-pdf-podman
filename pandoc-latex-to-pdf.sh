@@ -46,7 +46,7 @@ shift $((OPTIND - 1))
 [[ "$orientation" == "landscape" || "$orientation" == "portrait" ]] || \
 	die "Orientation must be 'landscape' or 'portrait'."
 
-for required_file in pagebreak.lua wrap-summary-table.lua grffile.tex; do
+for required_file in pagebreak.lua wrap-summary-table.lua grffile.tex puppeteer-config.json; do
 	[[ -f "$script_home/bin/$required_file" ]] || \
 		die "Required file not found: $script_home/bin/$required_file"
 done
@@ -58,7 +58,9 @@ tex_file_name="${markdown_name%.md}.tex"
 pdf_file_name="${tex_file_name%.tex}.pdf"
 
 temporary_dir="$(mktemp -d -t pandoc-tmp-XXXXXX)"
+rendered_markdown=""
 cleanup() {
+	[[ -n "$rendered_markdown" ]] && rm -f "$rendered_markdown"
 	rm -rf "$temporary_dir"
 }
 trap cleanup EXIT
@@ -70,6 +72,23 @@ echo "Processing: $markdown_file"
 cp "$markdown_file" "$temporary_markdown"
 cd "$report_dir"
 
+pandoc_input="$temporary_markdown"
+if grep -Eq '^[[:space:]]*(```|:::)mermaid[[:space:]]*$' "$temporary_markdown"; then
+	command -v mmdc > /dev/null 2>&1 || \
+		die "Mermaid content was found, but mmdc is not installed."
+
+	echo "Rendering Mermaid diagrams"
+	rendered_markdown="$(mktemp --tmpdir="$report_dir" .mermaid-rendered-XXXXXX.md)"
+	mmdc \
+		--puppeteerConfigFile "$script_home/bin/puppeteer-config.json" \
+		--input "$temporary_markdown" \
+		--output "$rendered_markdown" \
+		--artefacts "$temporary_dir" \
+		--outputFormat pdf \
+		--pdfFit || die "Failed to render Mermaid diagrams."
+	pandoc_input="$rendered_markdown"
+fi
+
 pandoc \
 	--lua-filter="$script_home/bin/pagebreak.lua" \
 	--lua-filter="$script_home/bin/wrap-summary-table.lua" \
@@ -80,7 +99,8 @@ pandoc \
 	-H "$script_home/bin/grffile.tex" \
 	-f gfm+attributes \
 	-s -t latex \
-	"$temporary_markdown" \
+	--resource-path="$report_dir:$temporary_dir" \
+	"$pandoc_input" \
 	-o "$tex_file_name" || die "Failed to convert $markdown_name to LaTeX."
 
 awk '/\\includegraphics/ && !/\\begin{figure}/ {

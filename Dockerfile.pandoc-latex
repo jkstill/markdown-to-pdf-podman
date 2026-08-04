@@ -5,6 +5,7 @@
 FROM docker.io/library/oraclelinux:8
 
 ARG PANDOC_VERSION=3.6.4
+ARG MERMAID_CLI_VERSION=11.15.0
 
 RUN curl -L \
       -o /tmp/pandoc.tar.gz \
@@ -36,13 +37,22 @@ RUN dnf install -y \
  && dnf clean all
 
 RUN dnf install -y \
-	python3.12 \
-	python3.12-pip \
-&& dnf clean all
+		python3.12 \
+		python3.12-pip \
+	&& dnf clean all
 
 RUN ln -s /usr/bin/python3.12 /usr/local/bin/python3 \
  && ln -s /usr/bin/pip3.12 /usr/local/bin/pip3 \
  && ln -s /usr/bin/python3.12 /usr/local/bin/python \
  && ln -s /usr/bin/pip3.12 /usr/local/bin/pip
+
+# Mermaid CLI uses Chrome through Puppeteer to render fenced Mermaid blocks.
+RUN dnf module install -y nodejs:20 \
+ && dnf install -y \
+      https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm \
+ && PUPPETEER_SKIP_DOWNLOAD=true \
+      npm install --global "@mermaid-js/mermaid-cli@${MERMAID_CLI_VERSION}" \
+ && dnf clean all \
+ && npm cache clean --force
 
 WORKDIR /work
