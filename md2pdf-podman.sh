@@ -8,8 +8,6 @@ set -auo pipefail
 # where are we?
 scriptHome="$(dirname "$(readlink -f "$0")")"
 
-# even though this is not specifically Oracle, this directory is in the oracle subdirectory.
-
 echo "scriptHome: $scriptHome"
 
 CMD="${scriptHome}/pandoc-latex-to-pdf.sh"
@@ -42,7 +40,9 @@ IMAGE="localhost/pandoc-latex-oracle8:3.6"
 
 if [[ "$DEBUG" == "true" ]]; then
   echo "Running in debug mode. The command will be printed but not executed."
+  echo "You will be at the prompt in the container."
   echo "Command: $CMD $markdownFile"
+  echo
 fi
 
 echo 
