@@ -1,8 +1,9 @@
 # Pandoc LaTeX PDF Converter
 
-Convert GitHub-flavored Markdown documents to PDF with Pandoc and XeLaTeX.
-The repository includes a Podman image definition, a host-side container
-wrapper, and a standalone conversion script.
+Convert GitHub-flavored Markdown documents to PDF with Pandoc and XeLaTeX,
+including diagrams defined in fenced Mermaid code blocks. The repository
+includes a Podman image definition, a host-side container wrapper, and a
+standalone conversion script.
 
 ## Requirements
 
@@ -14,6 +15,10 @@ Running the converter without Podman requires these commands on the host:
 - `pandoc`
 - `xelatex`
 - `xdvipdfmx`
+
+Documents containing Mermaid diagrams also require `mmdc` from
+`@mermaid-js/mermaid-cli` and Google Chrome installed at
+`/usr/bin/google-chrome-stable`.
 
 ## Build the image
 
@@ -41,6 +46,19 @@ Pass either a relative or absolute Markdown path with `-f`:
 The generated PDF is written next to the Markdown source. The source directory
 is mounted at `/work/report` in the container, so images and other resources
 referenced relative to the Markdown file remain available during conversion.
+
+Fenced Mermaid blocks are detected automatically and rendered as fitted PDF
+graphics before Pandoc processes the document:
+
+````markdown
+```mermaid
+flowchart LR
+    A[Markdown] --> B[PDF]
+```
+````
+
+See [`examples/mermaid-report.md`](examples/mermaid-report.md) for a complete
+document containing headings, a table, and a Mermaid diagram.
 
 Use `-d` to open an interactive shell in the configured container for
 troubleshooting:
