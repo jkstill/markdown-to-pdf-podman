@@ -1,69 +1,83 @@
 #!/usr/bin/env bash
 
-set -auo pipefail
+set -euo pipefail
 
-# walk the directories in the AIHC_REPORTS_DIR
-# convert markdown reports to PDF using pandoc and LaTeX
+script_home="$(dirname -- "$(readlink -f -- "$0")")"
+driver="$script_home/pandoc-latex-to-pdf.sh"
 
-# where are we?
-scriptHome="$(dirname "$(readlink -f "$0")")"
+usage() {
+	cat <<EOF
+Usage: $(basename "$0") -f MARKDOWN_FILE [options]
 
-echo "scriptHome: $scriptHome"
+Run the Markdown-to-PDF converter in its Podman container. Relative and
+absolute Markdown file paths are accepted. The PDF is written beside the
+Markdown file.
 
-CMD="${scriptHome}/pandoc-latex-to-pdf.sh"
-
-[[ -x "$CMD" ]] || {
-  echo "Error: driver script not found or not executable: $CMD"
-  exit 1
+Options:
+  -f FILE         Markdown file to convert (required)
+  -o ORIENTATION  Page orientation: landscape or portrait (default: landscape)
+  -d              Open an interactive shell in the container instead of converting
+  -i IMAGE        Container image (default: localhost/pandoc-latex-oracle8:3.6)
+  -h              Show this help message
+EOF
 }
 
-usage () {
-  echo "Usage: $0 full path to Markdown file"
-  echo "Uses podman to run a container with podman and LaTeX to create a PDF from a Markdown file."
-  echo
-
-  echo
-  echo "Environment Variables:"
-  echo "  DEBUG         Set to 'true' to enable debug mode (default: false)"
+die() {
+	echo "Error: $*" >&2
+	echo >&2
+	usage >&2
+	exit 1
 }
 
-set -ao pipefail
+markdown_file=""
+orientation="landscape"
+debug=false
+image="localhost/pandoc-latex-oracle8:3.6"
 
-DEBUG=${DEBUG:-false}
-#echo "Debug mode is $DEBUG"
+while getopts ":df:hi:o:" option; do
+	case "$option" in
+		d) debug=true ;;
+		f) markdown_file=$OPTARG ;;
+		h) usage; exit 0 ;;
+		i) image=$OPTARG ;;
+		o) orientation=$OPTARG ;;
+		:) die "Option -$OPTARG requires an argument." ;;
+		\?) die "Unknown option: -$OPTARG" ;;
+	esac
+done
+shift $((OPTIND - 1))
 
-markdownFile="$1"
-[[ -r "/$markdownFile" ]] || { usage; exit 1; }
-BASEDIR=$(dirname "$markdownFile")
+(( $# == 0 )) || die "Unexpected positional arguments are not supported."
+[[ -n "$markdown_file" ]] || die "A Markdown file is required."
+[[ -r "$markdown_file" ]] || die "Markdown file is not readable: $markdown_file"
+[[ "$orientation" == "landscape" || "$orientation" == "portrait" ]] || \
+	die "Orientation must be 'landscape' or 'portrait'."
+[[ -x "$driver" ]] || die "Driver script not found or not executable: $driver"
 
-IMAGE="localhost/pandoc-latex-oracle8:3.6"
+markdown_file="$(readlink -f -- "$markdown_file")"
+report_dir="$(dirname -- "$markdown_file")"
+markdown_name="$(basename -- "$markdown_file")"
+container_file="/work/report/$markdown_name"
 
-if [[ "$DEBUG" == "true" ]]; then
-  echo "Running in debug mode. The command will be printed but not executed."
-  echo "You will be at the prompt in the container."
-  echo "Command: $CMD $markdownFile"
-  echo
-fi
+podman_command=(
+	podman run --rm
+	-v "$report_dir:/work/report:z"
+	-v "$script_home:/opt/pandoc-latex:ro,z"
+	-w /work/report
+)
 
-echo 
-echo "Running command in container: $CMD $markdownFile"
-echo 
-
-set -u
-
-#set -vx
-if [[ "$DEBUG" == "true" ]]; then
-	podman run --rm -it \
-		-v $BASEDIR:/root/${BASEDIR#/home/$(id -un)/}:z \
-		-v $scriptHome:/root/${scriptHome#/home/$(id -un)/}:z \
-		-w "/root/${BASEDIR#/home/$(id -un)/}" \
-		$IMAGE 
+if [[ "$debug" == true ]]; then
+	podman_command+=(-it "$image")
 else
-	podman run --rm -it \
-		-v $BASEDIR:/root/${BASEDIR#/home/$(id -un)/}:z \
-		-v $scriptHome:/root/${scriptHome#/home/$(id -un)/}:z \
-		-w "/root/${BASEDIR#/home/$(id -un)/}" \
-		$IMAGE \
-		"/root/${CMD#/home/$(id -un)/}" "/root/${markdownFile#/home/$(id -un)/}"
+	podman_command+=(
+		"$image"
+		/opt/pandoc-latex/pandoc-latex-to-pdf.sh
+		-f "$container_file"
+		-o "$orientation"
+	)
 fi
 
+printf 'Command:'
+printf ' %q' "${podman_command[@]}"
+printf '\n'
+"${podman_command[@]}"
