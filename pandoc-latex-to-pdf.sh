@@ -1,133 +1,110 @@
 #!/usr/bin/env bash
 
-set -ao pipefail
+set -euo pipefail
 
-# where are we?
-scriptHome="$(dirname "$(readlink -f "$0")")"
+script_home="$(dirname -- "$(readlink -f -- "$0")")"
 
-# even though this is not specifically Oracle, this directory is in the oracle subdirectory.
+usage() {
+	cat <<EOF
+Usage: $(basename "$0") -f MARKDOWN_FILE [options]
 
-echo "scriptHome: $scriptHome"
+Convert a Markdown file to PDF with Pandoc and XeLaTeX. Relative and absolute
+Markdown file paths are accepted. The PDF and intermediate LaTeX files are
+written beside the Markdown file.
 
-for f in pagebreak.lua wrap-summary-table.lua grffile.tex; do
-	[[ -f "$scriptHome/bin/$f" ]] || { echo "Required file not found: $scriptHome/bin/$f" ; exit 1; }
-done
+Options:
+  -f FILE         Markdown file to convert (required)
+  -o ORIENTATION  Page orientation: landscape or portrait (default: landscape)
+  -h              Show this help message
+EOF
+}
 
-PAGE_ORIENTATION=${PAGE_ORIENTATION:-landscape}
-echo "PAGE_ORIENTATION: $PAGE_ORIENTATION"
-[[ $PAGE_ORIENTATION == "landscape" || $PAGE_ORIENTATION == "portrait" ]] || { echo "Invalid PAGE_ORIENTATION: $PAGE_ORIENTATION. Must be 'landscape' or 'portrait'." ; exit 1; }
-
-set -u
-
-#source $AIHC_COMMON_DIR/aihc-functions.sh || { echo "Failed to source aiHC commons script: $AIHC_COMMON_DIR/aihc-functions.sh" ; exit 1; }
-
-usage () {
-	echo "Usage: $0 full path to markdown file"
-	echo "Use PAGE_ORIENTATION=portrait or PAGE_ORIENTATION=landscape to set page orientation. Default is landscape."
+die() {
+	echo "Error: $*" >&2
+	echo >&2
+	usage >&2
 	exit 1
 }
 
-markdownFile=${1:?$(usage)}
+markdown_file=""
+orientation="landscape"
 
-[[ -r "/$markdownFile" ]] || { echo "Markdown file is not readable: $markdownFile" ; usage; }
+while getopts ":f:ho:" option; do
+	case "$option" in
+		f) markdown_file=$OPTARG ;;
+		h) usage; exit 0 ;;
+		o) orientation=$OPTARG ;;
+		:) die "Option -$OPTARG requires an argument." ;;
+		\?) die "Unknown option: -$OPTARG" ;;
+	esac
+done
+shift $((OPTIND - 1))
 
-echo "markdownFile: $markdownFile"
+(( $# == 0 )) || die "Unexpected positional arguments are not supported."
+[[ -n "$markdown_file" ]] || die "A Markdown file is required."
+[[ -r "$markdown_file" ]] || die "Markdown file is not readable: $markdown_file"
+[[ "$orientation" == "landscape" || "$orientation" == "portrait" ]] || \
+	die "Orientation must be 'landscape' or 'portrait'."
 
-REPORT_DIR=$(dirname "$markdownFile") || { echo "Failed to determine report directory from markdown file: $markdownFile" ; exit 1; }
-
-cd $REPORT_DIR || { echo "Failed to change directory to reports directory: $REPORT_DIR" ; exit 1; }
-
-PANDOC_TMP_DIR=$(mktemp -d -t pandoc-tmp-XXXX) || { echo "Failed to create temporary directory for pandoc processing." ; exit 1; }
-
-echo "PANDOC_TMP_DIR: $PANDOC_TMP_DIR"
-
-# there should be only one markdown file in the directory, but we will loop through them just in case
-for mdFile in $markdownFile; do
-	mdFileName=${mdFile##*/}
-
-	echo "Processing markdown file: $mdFileName"
-
-	texFileName="${mdFileName%.md}.tex"
-
-	tmpMdFile=$(mktemp -u --tmpdir=$PANDOC_TMP_DIR "tmpMdFile-XXXX.md") || {
-		echo "Failed to create temporary file for markdown processing."
-		exit 1
-	}	
-
-	echo "texFileName: $texFileName"
-	echo "tmpMdFile: $tmpMdFile"
-
-	# uncomments this should it be needed again to break up long paragraps
-	# comment out the cp command if the sed command is used, as the sed command will create the tmpMdFile with the necessary paragraph breaks
-	cp "$mdFileName" "$tmpMdFile" || {
-		echo "Failed to copy $mdFileName to temporary file for processing."
-		exit 1
-	}
-	#sed -r -e 's/\.([[:space:]]+)([A-Z])/\.\n\n\2/g' $mdFileName > $tmpMdFile || {
-		#echo "Failed to fix paragraph breaks in $mdFileName"
-		#exit 1
-	#}
-
-		# --template eisvogel --syntax-highlighting idiomatic \
-		#
-	pandoc \
-		--lua-filter=$scriptHome/bin/pagebreak.lua \
-		--lua-filter=$scriptHome/bin/wrap-summary-table.lua \
-		-V papersize:letter \
-		-V geometry:"${PAGE_ORIENTATION},margin=0.5in" \
-		-V "fontsize=10pt" \
-		-V mainfont="DejaVu Serif" \
-		-H $scriptHome/bin/grffile.tex \
-		-f gfm+attributes \
-		-s -t latex \
-		-i "$tmpMdFile" \
-		-o "$texFileName" || {
-			echo "Failed to convert $mdFileName to LaTeX"
-			exit 1
-		}
-
-		tmpTexFile=$(mktemp -u --tmpdir=$PANDOC_TMP_DIR "tmpTexFile-XXXX.tex") || {
-		echo "Failed to create temporary file for LaTeX processing."
-		exit 1
-	}
-
-	awk '/\\includegraphics/ && !/\\begin{figure}/ { 
-		print "\\begin{center}"; 
-		print $0; 
-		print "\\end{center}"; 
-		next 
-	} 
-	{print}' < "$texFileName" > $tmpTexFile && \
-		{ mv $tmpTexFile "$texFileName"; } || {
-			echo "Failed to center images in LaTeX file $texFileName"
-			exit 1
-		}
-
-	# xelatex will create the filename based on the .tex file name, and use a .pdf extension
-	xelatex -interaction=nonstopmode -output-driver="xdvipdfmx -p letter -l" -halt-on-error "$REPORT_DIR/$texFileName" > /dev/null 2>&1 || {
-		echo "err: $? - Failed to create PDF from LaTeX file $texFileName - Error: $(grep -Ei 'latex\s+error' "$REPORT_DIR/${texFileName%.tex}.log")"
-		echo "log file: $REPORT_DIR/${texFileName%.tex}.log"
-		exit 1
-	}
-
-#:<<"COMMENT"
-
-	for tmpFile in $tmpMdFile $tmpTexFile; do
-		[[ -f "$tmpFile" ]] && {
-			rm -f "$tmpFile" || {
-				echo "Failed to remove intermediate file: $tmpFile"
-				exit 1
-			}
-		}
-	done
-
-#COMMENT
-
-	pdfFileName="${texFileName%.tex}.pdf"
-
-	echo "tex: $pdfFileName"
-
+for required_file in pagebreak.lua wrap-summary-table.lua grffile.tex; do
+	[[ -f "$script_home/bin/$required_file" ]] || \
+		die "Required file not found: $script_home/bin/$required_file"
 done
 
+markdown_file="$(readlink -f -- "$markdown_file")"
+report_dir="$(dirname -- "$markdown_file")"
+markdown_name="$(basename -- "$markdown_file")"
+tex_file_name="${markdown_name%.md}.tex"
+pdf_file_name="${tex_file_name%.tex}.pdf"
 
+temporary_dir="$(mktemp -d -t pandoc-tmp-XXXXXX)"
+cleanup() {
+	rm -rf "$temporary_dir"
+}
+trap cleanup EXIT
 
+temporary_markdown="$temporary_dir/input.md"
+temporary_tex="$temporary_dir/centered.tex"
+
+echo "Processing: $markdown_file"
+cp "$markdown_file" "$temporary_markdown"
+cd "$report_dir"
+
+pandoc \
+	--lua-filter="$script_home/bin/pagebreak.lua" \
+	--lua-filter="$script_home/bin/wrap-summary-table.lua" \
+	-V papersize:letter \
+	-V geometry:"$orientation,margin=0.5in" \
+	-V fontsize=10pt \
+	-V mainfont="DejaVu Serif" \
+	-H "$script_home/bin/grffile.tex" \
+	-f gfm+attributes \
+	-s -t latex \
+	"$temporary_markdown" \
+	-o "$tex_file_name" || die "Failed to convert $markdown_name to LaTeX."
+
+awk '/\\includegraphics/ && !/\\begin{figure}/ {
+	print "\\begin{center}";
+	print $0;
+	print "\\end{center}";
+	next
+}
+{ print }' "$tex_file_name" > "$temporary_tex"
+mv "$temporary_tex" "$tex_file_name"
+
+xelatex_driver="xdvipdfmx -p letter"
+[[ "$orientation" == "landscape" ]] && xelatex_driver+=" -l"
+
+if ! xelatex -interaction=nonstopmode \
+	-output-driver="$xelatex_driver" \
+	-halt-on-error "$tex_file_name" > /dev/null 2>&1; then
+	log_file="$report_dir/${tex_file_name%.tex}.log"
+	echo "Error: Failed to create PDF from $tex_file_name." >&2
+	if [[ -r "$log_file" ]]; then
+		grep -Ei 'latex[[:space:]]+error|^!' "$log_file" | tail -n 5 >&2 || true
+		echo "Log file: $log_file" >&2
+	fi
+	exit 1
+fi
+
+echo "PDF created: $report_dir/$pdf_file_name"
