@@ -1,0 +1,48 @@
+
+# podman build --pull -f ./Dockerfile.oracle8-pandoc --no-cache   -t pandoc-oracle8:3.6 .
+# this takes several minutes to build
+
+FROM docker.io/library/oraclelinux:8
+
+ARG PANDOC_VERSION=3.6.4
+
+RUN curl -L \
+      -o /tmp/pandoc.tar.gz \
+      "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz" \
+ && tar -xzf /tmp/pandoc.tar.gz -C /opt \
+ && ln -s /opt/pandoc-${PANDOC_VERSION}/bin/pandoc /usr/local/bin/pandoc \
+ && ln -s /opt/pandoc-${PANDOC_VERSION}/bin/pandoc-lua /usr/local/bin/pandoc-lua \
+ && ln -s /opt/pandoc-${PANDOC_VERSION}/bin/pandoc-server /usr/local/bin/pandoc-server \
+ && rm -f /tmp/pandoc.tar.gz
+
+RUN dnf install -y oracle-epel-release-el8 dnf-plugins-core \
+ && dnf config-manager --set-enabled ol8_codeready_builder \
+ && dnf install -y \
+      texlive \
+      texlive-xetex \
+      texlive-collection-latexrecommended \
+      texlive-collection-fontsrecommended \
+      texlive-* \
+      curl \
+      ca-certificates \
+ && dnf clean all
+
+RUN dnf install -y \
+    dejavu-sans-fonts \
+    dejavu-sans-mono-fonts \
+    dejavu-serif-fonts \
+    fontconfig \
+ && fc-cache -f \
+ && dnf clean all
+
+RUN dnf install -y \
+	python3.12 \
+	python3.12-pip \
+&& dnf clean all
+
+RUN ln -s /usr/bin/python3.12 /usr/local/bin/python3 \
+ && ln -s /usr/bin/pip3.12 /usr/local/bin/pip3 \
+ && ln -s /usr/bin/python3.12 /usr/local/bin/python \
+ && ln -s /usr/bin/pip3.12 /usr/local/bin/pip
+
+WORKDIR /work
