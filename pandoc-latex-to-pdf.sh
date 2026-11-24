@@ -90,6 +90,7 @@ if grep -Eq '^[[:space:]]*(```|:::)mermaid[[:space:]]*$' "$temporary_markdown"; 
 fi
 
 pandoc \
+	--lua-filter="$script_home/bin/remove-strikeout.lua" \
 	--lua-filter="$script_home/bin/pagebreak.lua" \
 	--lua-filter="$script_home/bin/wrap-summary-table.lua" \
 	-V papersize:letter \
