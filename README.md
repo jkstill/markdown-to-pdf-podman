@@ -60,6 +60,13 @@ flowchart LR
 See [`examples/mermaid-report.md`](examples/mermaid-report.md) for a complete
 document containing headings, a table, and a Mermaid diagram.
 
+Table rows are separated by horizontal rules so wrapped cells stay readable.
+Use `-n` to leave the rules out:
+
+```bash
+./md2pdf-podman.sh -f docs/report.md -n
+```
+
 Use `-d` to open an interactive shell in the configured container for
 troubleshooting:
 

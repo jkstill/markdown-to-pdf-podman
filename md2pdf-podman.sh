@@ -16,6 +16,7 @@ Markdown file.
 Options:
   -f FILE         Markdown file to convert (required)
   -o ORIENTATION  Page orientation: landscape or portrait (default: landscape)
+  -n              Do not draw rules between table rows
   -d              Open an interactive shell in the container instead of converting
   -i IMAGE        Container image (default: localhost/pandoc-latex-oracle8:3.6)
   -h              Show this help message
@@ -32,14 +33,16 @@ die() {
 markdown_file=""
 orientation="landscape"
 debug=false
+row_rules=true
 image="localhost/pandoc-latex-oracle8:3.6"
 
-while getopts ":df:hi:o:" option; do
+while getopts ":df:hi:no:" option; do
 	case "$option" in
 		d) debug=true ;;
 		f) markdown_file=$OPTARG ;;
 		h) usage; exit 0 ;;
 		i) image=$OPTARG ;;
+		n) row_rules=false ;;
 		o) orientation=$OPTARG ;;
 		:) die "Option -$OPTARG requires an argument." ;;
 		\?) die "Unknown option: -$OPTARG" ;;
@@ -75,6 +78,7 @@ else
 		-f "$container_file"
 		-o "$orientation"
 	)
+	[[ "$row_rules" == true ]] || podman_command+=(-n)
 fi
 
 printf 'Command:'

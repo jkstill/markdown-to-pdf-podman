@@ -15,6 +15,7 @@ written beside the Markdown file.
 Options:
   -f FILE         Markdown file to convert (required)
   -o ORIENTATION  Page orientation: landscape or portrait (default: landscape)
+  -n              Do not draw rules between table rows
   -h              Show this help message
 EOF
 }
@@ -28,11 +29,13 @@ die() {
 
 markdown_file=""
 orientation="landscape"
+row_rules=1
 
-while getopts ":f:ho:" option; do
+while getopts ":f:hno:" option; do
 	case "$option" in
 		f) markdown_file=$OPTARG ;;
 		h) usage; exit 0 ;;
+		n) row_rules=0 ;;
 		o) orientation=$OPTARG ;;
 		:) die "Option -$OPTARG requires an argument." ;;
 		\?) die "Unknown option: -$OPTARG" ;;
@@ -104,12 +107,17 @@ pandoc \
 	"$pandoc_input" \
 	-o "$tex_file_name" || die "Failed to convert $markdown_name to LaTeX."
 
-awk '/\\includegraphics/ && !/\\begin{figure}/ {
+awk -v row_rules="$row_rules" '/\\includegraphics/ && !/\\begin{figure}/ {
 	print "\\begin{center}";
 	print $0;
 	print "\\end{center}";
 	next
 }
+# Separate table body rows with a rule so wrapped cells do not run together.
+row_rules && /\\endlastfoot/ { in_body = 1; row_ended = 0; print; next }
+/\\end{longtable}/ { in_body = 0 }
+in_body && row_ended { print "\\midrule\\noalign{}" }
+in_body { row_ended = /\\\\[[:space:]]*$/ }
 { print }' "$tex_file_name" > "$temporary_tex"
 mv "$temporary_tex" "$tex_file_name"
 
